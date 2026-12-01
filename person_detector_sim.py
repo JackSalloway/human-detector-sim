@@ -11,7 +11,6 @@ import cv2 # OpenCV: used for camera capture
 DETECT_W = 640 # Value to resize the width of frame
 
 def parse_args():
-    # 
     p = argparse.ArgumentParser(description="Person Detection Simulation")
     p.add_argument("--source", default="0", help="webcam index value (0, 1, ...) or a video file path")
     return p.parse_args()
