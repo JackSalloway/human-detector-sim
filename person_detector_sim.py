@@ -4,15 +4,29 @@ Run with: python person_detector_sim.py
 Press q in the preview window to quit.
 """
 
-import cv2 # OpenCV: used for camera capture
-DETECT_W = 640 # Value to resize the width of frame
-def main():
-    # Assign the first detected camera to a variable
-    videoCapture = cv2.VideoCapture(0)
+import argparse # Reads options typed after the file name
 
+import cv2 # OpenCV: used for camera capture
+
+DETECT_W = 640 # Value to resize the width of frame
+
+def parse_args():
+    # 
+    p = argparse.ArgumentParser(description="Person Detection Simulation")
+    p.add_argument("--source", default="0", help="webcam index value (0, 1, ...) or a video file path")
+    return p.parse_args()
+    
+def main():
+    args = parse_args()
+
+    # Create a Video Capture class using the source argument
+    source = int(args.source) if args.source.isdigit() else args.source
+    videoCapture = cv2.VideoCapture(source)
+
+    # Close the window if the source was not found
     if not videoCapture.isOpened():
-        # Stop early if no camera is found
-        raise SystemExit("Could not open camera 0.")
+        # Show the source value in " " to help spot with incorrect file paths
+        raise SystemExit(f"Could not open source {args.source!r}.")
 
     try: 
         while True:
