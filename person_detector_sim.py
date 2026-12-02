@@ -5,7 +5,11 @@ Press q in the preview window to quit.
 """
 
 import argparse # Reads options typed after the file name
+import csv # Writes results for each frame to a CSV file
+import json # Turns the list of boxes into text for CSV results
 import time # Clock used to measure FPS
+from datetime import datetime # Used for naming each results files
+from pathlib import Path # Builds file and folder paths
 
 import cv2 # OpenCV: used for camera capture
 import numpy as np # NumPy: array handling for detection scores and indices
@@ -13,6 +17,7 @@ import numpy as np # NumPy: array handling for detection scores and indices
 import tracking_logic as tl
 
 DETECT_W = 640 # Value to resize the width of frame
+RESULTS_DIR = Path(__file__).parent / "results" # Location to save results when the program is ran
 
 class HogPersonDetector:
     """OpenCV's built in HOG pedestrian detector
@@ -94,6 +99,11 @@ def parse_args():
 def main():
     args = parse_args()
 
+    # Assign the values for storing results using the time the program started
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    results_path = RESULTS_DIR / f"results_{stamp}.csv"
+    RESULTS_DIR.mkdir(exist_ok=True) # Create the results directory if it doesn't exist
+
     detector = HogPersonDetector()
 
     # Create a Video Capture class using the source argument
@@ -111,52 +121,75 @@ def main():
     fps = 0.0
     start = last = time.perf_counter()
 
-    try: 
-        print("Detector non-maximum suppression threshold" + str({detector.nms_threshold}))
+    # Open the CSV for writing
+    with open(results_path, "w", newline="") as f:
+        log = csv.writer(f)
+        # Write an initial row of headers for each value
+        log.writerow(["time_s",
+                      "frame",
+                      "fps",
+                      "detections",
+                      "kept",
+                      "seen_section",
+                      "facing_section",
+                      "servo_angle",
+                      "boxes"])
 
-        while True:
-            # videoCaptureFeed = False if no frame is detected
-            videoCaptureFeed, frame = videoCapture.read()
+        try: 
+            print("Detector non-maximum suppression threshold" + str({detector.nms_threshold}))
 
-            if not videoCaptureFeed:
-                print("No more frames from the source.")
-                break
+            while True:
+                # videoCaptureFeed = False if no frame is detected
+                videoCaptureFeed, frame = videoCapture.read()
 
-            # Scale the height by the same factor as the width 
-            # frame.shape = [height, width, colours]
-            scale = DETECT_W / frame.shape[1]
-            frame = cv2.resize(frame, (DETECT_W, int(frame.shape[0] * scale)))
+                if not videoCaptureFeed:
+                    print("No more frames from the source.")
+                    break
 
-            boxes = detector.detect(frame)
+                # Scale the height by the same factor as the width 
+                # frame.shape = [height, width, colours]
+                scale = DETECT_W / frame.shape[1]
+                frame = cv2.resize(frame, (DETECT_W, int(frame.shape[0] * scale)))
 
-            # Add tracking logic
-            kept = tl.keep_confident(boxes, args.score_min)
-            seen = tl.best_section(kept, DETECT_W, score_min=args.score_min)
-            previous = tracker.current
-            facing = tracker.update(seen)
-            angle = tl.SECTION_ANGLES[facing]
+                boxes = detector.detect(frame)
 
-            # Smooth the FPS variable for easier readability
-            now = time.perf_counter()
-            dt, last = now - last, now
-            if dt > 0:
-                fps = 1 / dt if frames == 0 else 0.9 * fps + 0.1 / dt
-            frames += 1
+                # Add tracking logic
+                kept = tl.keep_confident(boxes, args.score_min)
+                seen = tl.best_section(kept, DETECT_W, score_min=args.score_min)
+                previous = tracker.current
+                facing = tracker.update(seen)
+                angle = tl.SECTION_ANGLES[facing]
 
-            # Display status values
-            draw_overlay(frame, boxes, args.score_min, seen, facing, fps)
+                # Smooth the FPS variable for easier readability
+                now = time.perf_counter()
+                dt, last = now - last, now
+                if dt > 0:
+                    fps = 1 / dt if frames == 0 else 0.9 * fps + 0.1 / dt
+                frames += 1
 
-            # Add a message to the frame
-            cv2.imshow("Person detector simulation (q = quit)", frame)
+                # Write a line to the CSV per frame
+                log.writerow([f"{now - start:.3f}",
+                              frames,
+                              f"{fps:.1f}",
+                              len(boxes),
+                              len(kept),
+                              "" if seen is None else tl.SECTION_NAMES[seen],
+                              tl.SECTION_NAMES[facing], angle, json.dumps(boxes)])
 
-            # Wait 1ms and break the loop when q is pressed
-            key = cv2.waitKey(1) & 0xFF
-            if key == ord("q"):
-                break
-    finally:
-        # Release the capture
-        videoCapture.release()
-        cv2.destroyAllWindows()
+                # Display status values
+                draw_overlay(frame, boxes, args.score_min, seen, facing, fps)
+
+                # Add a message to the frame
+                cv2.imshow("Person detector simulation (q = quit)", frame)
+
+                # Wait 1ms and break the loop when q is pressed
+                key = cv2.waitKey(1) & 0xFF
+                if key == ord("q"):
+                    break
+        finally:
+            # Release the capture
+            videoCapture.release()
+            cv2.destroyAllWindows()
 
 if __name__ == "__main__":
     main()

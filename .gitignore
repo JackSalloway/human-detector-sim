@@ -224,3 +224,6 @@ __marimo__/
 
 # Video files are too big for GitHub
 *.mp4
+
+# Ignore produced results
+/results
