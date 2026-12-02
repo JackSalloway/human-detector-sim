@@ -5,6 +5,7 @@ Press q in the preview window to quit.
 """
 
 import argparse # Reads options typed after the file name
+import time # Clock used to measure FPS
 
 import cv2 # OpenCV: used for camera capture
 import numpy as np # NumPy: array handling for detection scores and indices
@@ -54,7 +55,35 @@ class HogPersonDetector:
 
         # Return each kept scores box values and rounded score 
         return [(*rects[i], round(scores[i], 3)) for i in np.ravel(keep)]
-        
+
+def draw_overlay(frame, boxes, score_min, seen, facing, fps):
+    """Draw an overlay over the application to help visualise tracking logic"""
+    h, w = frame.shape[:2]
+
+    # Shade the current section the servo should point to
+    left, right = tl.section_bounds(facing, w)
+    shade = frame.copy()
+    cv2.rectangle(shade, (left, 0), (right, h), (255, 160, 0), -1)
+    cv2.addWeighted(shade, 0.25, frame, 0.75, 0, frame)
+
+    # Add dividers to each section
+    for s in range(1, tl.SECTIONS):
+        x = tl.section_bounds(s, w)[0]
+        cv2.line(frame, (x, 0), (x, h), (255, 255, 255), 1)
+
+    # Colour detected boxes depending on their score value (above score_min = green, below score_min = red)
+    for (x, y, bw, bh, score) in boxes:
+        colour = (0, 200, 0) if score >= score_min else (0, 0, 225)
+        cv2.rectangle(frame, (x, y), (x + bw, y + bh), colour, 2)
+        cv2.circle(frame, (x + bw // 2, y + bh // 2), 4, colour, -1)
+        cv2.putText(frame, f"{score:.2f}", (x, max(12, y - 4)), cv2.FONT_HERSHEY_COMPLEX, 0.45, colour, 1)
+
+    # Display the status on the screen
+    seen_name = tl.SECTION_NAMES[seen] if seen is not None else "nobody"
+    status = (f"Seen: {seen_name}   Facing: {tl.SECTION_NAMES[facing]} "
+                f"({tl.SECTION_ANGLES[facing]} deg)   FPS: {fps:.1f}")
+    cv2.rectangle(frame, (0, h -24), (w, h), (0, 0, 0), -1)
+    cv2.putText(frame, status, (6, h - 7), cv2.FONT_HERSHEY_COMPLEX, 0.5, (255, 255, 255), 1)
 
 def parse_args():
     p = argparse.ArgumentParser(description="Person Detection Simulation")
@@ -77,6 +106,10 @@ def main():
         raise SystemExit(f"Could not open source {args.source!r}.")
 
     tracker = tl.SectionTracker()
+
+    frames = 0
+    fps = 0.0
+    start = last = time.perf_counter()
 
     try: 
         print("Detector non-maximum suppression threshold" + str({detector.nms_threshold}))
@@ -102,10 +135,15 @@ def main():
             facing = tracker.update(seen)
             angle = tl.SECTION_ANGLES[facing]
 
-            for (x, y, bw, bh, score) in boxes:
-                cv2.rectangle(frame, (x, y), (x + bw, y + bh), (0, 200, 0), 2)
-            if facing != previous:
-                print(f"Display turns {tl.SECTION_NAMES[facing]} ({angle} deg)")
+            # Smooth the FPS variable for easier readability
+            now = time.perf_counter()
+            dt, last = now - last, now
+            if dt > 0:
+                fps = 1 / dt if frames == 0 else 0.9 * fps + 0.1 / dt
+            frames += 1
+
+            # Display status values
+            draw_overlay(frame, boxes, args.score_min, seen, facing, fps)
 
             # Add a message to the frame
             cv2.imshow("Person detector simulation (q = quit)", frame)
