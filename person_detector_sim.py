@@ -9,6 +9,8 @@ import argparse # Reads options typed after the file name
 import cv2 # OpenCV: used for camera capture
 import numpy as np # NumPy: array handling for detection scores and indices
 
+import tracking_logic as tl
+
 DETECT_W = 640 # Value to resize the width of frame
 
 class HogPersonDetector:
@@ -57,6 +59,7 @@ class HogPersonDetector:
 def parse_args():
     p = argparse.ArgumentParser(description="Person Detection Simulation")
     p.add_argument("--source", default="0", help="webcam index value (0, 1, ...) or a video file path")
+    p.add_argument("--score-min", type=float, default=tl.SCORE_MIN, help="ignore detections below this score")
     return p.parse_args()
     
 def main():
@@ -72,6 +75,8 @@ def main():
     if not videoCapture.isOpened():
         # Show the source value in " " to help spot with incorrect file paths
         raise SystemExit(f"Could not open source {args.source!r}.")
+
+    tracker = tl.SectionTracker()
 
     try: 
         print("Detector non-maximum suppression threshold" + str({detector.nms_threshold}))
@@ -90,10 +95,17 @@ def main():
 
             boxes = detector.detect(frame)
 
+            # Add tracking logic
+            kept = tl.keep_confident(boxes, args.score_min)
+            seen = tl.best_section(kept, DETECT_W, score_min=args.score_min)
+            previous = tracker.current
+            facing = tracker.update(seen)
+            angle = tl.SECTION_ANGLES[facing]
+
             for (x, y, bw, bh, score) in boxes:
                 cv2.rectangle(frame, (x, y), (x + bw, y + bh), (0, 200, 0), 2)
-            if boxes:
-                print(boxes)
+            if facing != previous:
+                print(f"Display turns {tl.SECTION_NAMES[facing]} ({angle} deg)")
 
             # Add a message to the frame
             cv2.imshow("Person detector simulation (q = quit)", frame)
