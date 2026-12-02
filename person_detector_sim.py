@@ -120,6 +120,7 @@ def main():
 
             if not videoCaptureFeed:
                 print("No more frames from the source.")
+                break
 
             # Scale the height by the same factor as the width 
             # frame.shape = [height, width, colours]
