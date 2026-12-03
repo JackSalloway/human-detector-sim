@@ -122,7 +122,9 @@ def main():
     video_path = results_path.with_suffix(".mp4")
     writer = None # Created on the first frame during the while loop
 
-    frames = 0
+    # Create variables to track the result of the simulation
+    frames = frames_with_person = servo_moves = 0
+    seen_counts = [0] * tl.SECTIONS
     fps = 0.0
     start = last = time.perf_counter()
 
@@ -181,6 +183,13 @@ def main():
                               "" if seen is None else tl.SECTION_NAMES[seen],
                               tl.SECTION_NAMES[facing], angle, json.dumps(boxes)])
 
+                # Update the summary values
+                if seen is not None:
+                    frames_with_person += 1
+                    seen_counts[seen] += 1
+                if facing != previous:
+                    servo_moves += 1
+
                 # Display status values
                 draw_overlay(frame, boxes, args.score_min, seen, facing, fps)
 
@@ -206,6 +215,20 @@ def main():
             if writer is not None:
                 writer.release()
             cv2.destroyAllWindows()
+
+    # Create a concise summary report
+    duration = time.perf_counter() - start
+    lines = [
+        f"Detector: Full Body Detection   score_min: {args.score_min}   source: {args.source}",
+        f"Frames: {frames} in {duration:.1f} s (average {frames / duration if duration else 0:.1f} FPS)",
+        f"Frames with a person: {frames_with_person} ({100 * frames_with_person / max(frames, 1):.0f}%)",
+        "Frames per section: " + ", ".join(f"{n} {c}" for n, c in zip(tl.SECTION_NAMES, seen_counts)),
+        f"Servo moves: {servo_moves}",
+        f"Per-frame log: {results_path}"
+    ]
+    summary = "\n".join(lines)
+    print(summary)
+    results_path.with_name(results_path.stem + "_summary.txt").write_text(summary + "\n")
 
 if __name__ == "__main__":
     main()
