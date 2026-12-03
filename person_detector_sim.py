@@ -143,8 +143,6 @@ def main():
                       "boxes"])
 
         try: 
-            print("Detector non-maximum suppression threshold" + str({detector.nms_threshold}))
-
             while True:
                 # videoCaptureFeed = False if no frame is detected
                 videoCaptureFeed, frame = videoCapture.read()
