@@ -94,6 +94,7 @@ def parse_args():
     p = argparse.ArgumentParser(description="Person Detection Simulation")
     p.add_argument("--source", default="0", help="webcam index value (0, 1, ...) or a video file path")
     p.add_argument("--score-min", type=float, default=tl.SCORE_MIN, help="ignore detections below this score")
+    p.add_argument("--video", action="store_true", help="save a recording program running in the results folder")
     return p.parse_args()
     
 def main():
@@ -116,6 +117,10 @@ def main():
         raise SystemExit(f"Could not open source {args.source!r}.")
 
     tracker = tl.SectionTracker()
+
+    # Create the video path
+    video_path = results_path.with_suffix(".mp4")
+    writer = None # Created on the first frame during the while loop
 
     frames = 0
     fps = 0.0
@@ -179,6 +184,15 @@ def main():
                 # Display status values
                 draw_overlay(frame, boxes, args.score_min, seen, facing, fps)
 
+                # Save the current frame to a video
+                if args.video:
+                    if writer is None:
+                        # Use the cameras reported frame rate, or 10 if it reports 0
+                        out_fps = videoCapture.get(cv2.CAP_PROP_FPS) or 10
+                        writer = cv2.VideoWriter(str(video_path), cv2.VideoWriter_fourcc(*"mp4v"),
+                                                 out_fps, (frame.shape[1], frame.shape[0]))
+                    writer.write(frame)
+
                 # Add a message to the frame
                 cv2.imshow("Person detector simulation (q = quit)", frame)
 
@@ -189,6 +203,8 @@ def main():
         finally:
             # Release the capture
             videoCapture.release()
+            if writer is not None:
+                writer.release()
             cv2.destroyAllWindows()
 
 if __name__ == "__main__":
