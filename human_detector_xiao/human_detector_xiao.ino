@@ -153,7 +153,10 @@ void setup()
     // Start the camera and model
     auto camera = capture.begin(SSCMAMicroCore::VideoCapture::DefaultCameraConfigXIAOS3);
     auto model = ai.begin(SSCMAMicroCore::Config::DefaultConfig);
+
+    // Print initial messages to the serial console
     Serial.printf("# camera: %s, model: %s\n", camera.success ? "ok" : camera.message.c_str(), model.success ? "ok" : model.message.c_str());
+    Serial.printf("# mode: camera, frame_w: %d, score_min: %.2f, frames_to_switch: %d\n", MODEL_WIDTH, SCORE_MIN, FRAMES_TO_SWITCH);
 }
 
 void loop()
