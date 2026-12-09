@@ -31,6 +31,11 @@ Box boxes[MAX_BOXES];
 int boxCount = 0;
 unsigned long modelMS = 0; // How long the model took on this frame
 
+// Tracker state
+int facing = 1;          // Section the servo is facing, 1 = centre
+int candidate = -1;      // Section that potentially has more of a human detection area, -1 = no section
+int candidateFrames = 0; // How many frames in a row the candidate has won
+
 SSCMAMicroCore ai;                    // Runs the model flashed on the chip
 SSCMAMicroCore::VideoCapture capture; // Gets frames from the camera
 
@@ -145,6 +150,62 @@ int bestSection()
     return best;
 }
 
+// Only change the facing section after a new section wins FRAMES_TO_SWITCH frames in a row
+void updateFacing(int seen)
+{
+    // Nobody is seen or the servo is already facing the detected person, so reset the candidate
+    if (seen < 0 || seen == facing)
+    {
+        candidate = -1;
+        candidateFrames = 0;
+        return;
+    }
+
+    // Check if the detection is in the same section as the last time
+    if (seen == candidate)
+    {
+        candidateFrames++;
+    }
+    else
+    {
+        candidate = seen;
+        candidateFrames = 1;
+    }
+
+    // Update the section the servo should point to if a candidate has won enough frames in a row
+    if (candidateFrames >= FRAMES_TO_SWITCH)
+    {
+        facing = seen;
+        candidate = -1;
+        candidateFrames = 0;
+    }
+}
+
+// Print one line per frame: F, ms, detections, kept, seen, facing
+void logFrame(int seen)
+{
+    Serial.printf("F,%lu,%d,%d,%s,%s,%d,%lu,[",
+                  millis(),
+                  boxCount,
+                  keptCount(),
+                  seen >= 0 ? SECTION_NAMES[seen] : "",
+                  SECTION_NAMES[facing],
+                  SECTION_ANGLES[facing],
+                  modelMS);
+
+    // Print each box's values
+    for (int i = 0; i < boxCount; i++)
+    {
+        Serial.printf("%s[%d, %d, %d, %d, %.3f]", i ? ", " : "", boxes[i].x,
+                      boxes[i].y,
+                      boxes[i].w,
+                      boxes[i].h,
+                      boxes[i].score);
+    }
+
+    Serial.println("]");
+}
+
 void setup()
 {
     Serial.begin(115200);
@@ -157,6 +218,7 @@ void setup()
     // Print initial messages to the serial console
     Serial.printf("# camera: %s, model: %s\n", camera.success ? "ok" : camera.message.c_str(), model.success ? "ok" : model.message.c_str());
     Serial.printf("# mode: camera, frame_w: %d, score_min: %.2f, frames_to_switch: %d\n", MODEL_WIDTH, SCORE_MIN, FRAMES_TO_SWITCH);
+    Serial.println("# F, ms, detections, kept, seen, facing, angle, model_ms, boxes");
 }
 
 void loop()
@@ -168,6 +230,9 @@ void loop()
     // Run tracking logic
     int seen = bestSection();
 
-    // Print section values to the Serial console
-    Serial.printf("seen: %s, kept %d of %d\n", seen >= 0 ? SECTION_NAMES[seen] : "nobody", keptCount(), boxCount);
+    // Run the facing logic on the seen result
+    updateFacing(seen);
+
+    // Log results to the console
+    logFrame(seen);
 }
