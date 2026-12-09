@@ -4,16 +4,21 @@ Runs the person detection model on the board, then uses the same tracking logic 
 */
 
 #include <esp_camera.h>       // Camera driver from the esp32 boards package
+#include <ESP32Servo.h>       // Servo control for ESP32 boards
 #include <SSCMA_Micro_Core.h> // Seeed's library for running the SenseCraft model
 
 SET_LOOP_TASK_STACK_SIZE(40 * 1024); // Increase working memory for the AI model
 
+// Pins
+const int PIN_SERVO = D0;        // Servo signal
+const int PIN_LED = LED_BUILTIN; // The built in LED on the XIAO chip. Used to display when a person is seen
+
 // Tracking settings
-const float SCORE_MIN = 0.4; // Minimum score a detection must have to verify as a person
-const int SECTIONS = 3;      // Number of vertical sections the frame will be partitioned into
+const float SCORE_MIN = 0.55; // Minimum score a detection must have to verify as a person
+const int SECTIONS = 3;       // Number of vertical sections the frame will be partitioned into
 const char *const SECTION_NAMES[SECTIONS] = {"Left", "Centre", "Right"};
-const int SECTION_ANGLES[SECTIONS] = {135, 90, 45}; // Servo angles to point to related to the sections
-const int FRAMES_TO_SWITCH = 2;                     // How many frames a section needs to detect a human for before switching
+const int SECTION_ANGLES[SECTIONS] = {45, 90, 135}; // Servo angles to point to related to the sections
+const int FRAMES_TO_SWITCH = 1;                     // How many frames a section needs to detect a human for before switching
 
 // Frame settings
 const int MODEL_WIDTH = 192; // Width of the models input in pixels
@@ -38,6 +43,8 @@ int candidateFrames = 0; // How many frames in a row the candidate has won
 
 SSCMAMicroCore ai;                    // Runs the model flashed on the chip
 SSCMAMicroCore::VideoCapture capture; // Gets frames from the camera
+
+Servo servo; // Create a new Servo object
 
 // Convert a model box
 void addModelBox(float cx, float cy, float w, float h, float score)
@@ -211,9 +218,30 @@ void setup()
     Serial.begin(115200);
     delay(1500);
 
+    // Set up the LED pin
+    pinMode(PIN_LED, OUTPUT);
+    digitalWrite(PIN_LED, HIGH); // LED is off when set to HIGH
+
     // Start the camera and model
     auto camera = capture.begin(SSCMAMicroCore::VideoCapture::DefaultCameraConfigXIAOS3);
     auto model = ai.begin(SSCMAMicroCore::Config::DefaultConfig);
+
+    // Setup and start the servo
+    // Keep the servo off timer 0 so it can't change the cameras clock, it can use timers 1, 2, or 3 instead
+    ESP32PWM::allocateTimer(1);
+    ESP32PWM::allocateTimer(2);
+    ESP32PWM::allocateTimer(3);
+    servo.setPeriodHertz(50);           // Set according to specification for SpringRC SM-S2309S servo
+    servo.attach(PIN_SERVO, 900, 2100); // Set according to specification for SpringRC SM-S2309S servo
+
+    // Check ther servo is working, move left, centre, right
+    Serial.println("# servo check: Left, Centre, Right, Centre");
+    for (int s = 0; s < SECTIONS; s++)
+    {
+        servo.write(SECTION_ANGLES[s]);
+        delay(500);
+    }
+    servo.write(SECTION_ANGLES[facing]);
 
     // Print initial messages to the serial console
     Serial.printf("# camera: %s, model: %s\n", camera.success ? "ok" : camera.message.c_str(), model.success ? "ok" : model.message.c_str());
@@ -229,9 +257,17 @@ void loop()
 
     // Run tracking logic
     int seen = bestSection();
-
-    // Run the facing logic on the seen result
+    int previous = facing;
     updateFacing(seen);
+
+    // Only turn the servo when the facing section changes
+    if (facing != previous)
+    {
+        servo.write(SECTION_ANGLES[facing]);
+    }
+
+    // Light the LED while a person is seen
+    digitalWrite(PIN_LED, seen >= 0 ? LOW : HIGH);
 
     // Log results to the console
     logFrame(seen);
