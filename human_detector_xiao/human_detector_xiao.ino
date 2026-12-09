@@ -9,7 +9,7 @@ Runs the person detection model on the board, then uses the same tracking logic 
 SET_LOOP_TASK_STACK_SIZE(40 * 1024); // Increase working memory for the AI model
 
 // Tracking settings
-const float SCORE_MIN = 0.5; // Minimum score a detection must have to verify as a person
+const float SCORE_MIN = 0.4; // Minimum score a detection must have to verify as a person
 const int SECTIONS = 3;      // Number of vertical sections the frame will be partitioned into
 const char *const SECTION_NAMES[SECTIONS] = {"Left", "Centre", "Right"};
 const int SECTION_ANGLES[SECTIONS] = {135, 90, 45}; // Servo angles to point to related to the sections
@@ -80,6 +80,71 @@ bool readCamera()
     return true;
 }
 
+// How many pixels of the span x to x + w fall in the span of left to right
+int overlapPixels(int x, int w, int left, int right)
+{
+    int a = max(x, left);         // Get the start of the overlap
+    int b = min(x + w, right);    // Get the end of the overlap
+    return (b > a) ? (b - a) : 0; // Return the overlap, or 0 if there is none
+}
+
+// Count the detections that score at least the minimum score (valid detection)
+int keptCount()
+{
+    int n = 0;
+
+    // Increment n for each box with a score higher that the minimum scorve value
+    for (int i = 0; i < boxCount; i++)
+    {
+        if (boxes[i].score >= SCORE_MIN)
+            n++;
+    }
+
+    return n;
+}
+
+// Get the section containing the largest total area of confident boxes inside it, or -1 if nobody was confidently detected
+int bestSection()
+{
+    int totals[SECTIONS] = {0}; // Total area in each section
+    bool detection = false;     // Becomes true when a confident detection is found
+
+    // Skip models that do not meet the minimum score threshold (weak detections)
+    for (int i = 0; i < boxCount; i++)
+    {
+        if (boxes[i].score < SCORE_MIN)
+            continue;
+
+        detection = true;
+
+        // Add the detected box overlap width * height to each section it touches
+        for (int s = 0; s < SECTIONS; s++)
+        {
+            int left = s * MODEL_WIDTH / SECTIONS;        // Left edge of this section in pixels
+            int right = (s + 1) * MODEL_WIDTH / SECTIONS; // Right edge of this section in pixels
+
+            // Add the overlap to the section total
+            totals[s] += overlapPixels(boxes[i].x, boxes[i].w, left, right) * boxes[i].h;
+        }
+    }
+
+    // Early return on no confident detections
+    if (!detection)
+        return -1;
+
+    // Pick the section with the biggest total
+    int best = 0;
+
+    // Loop over section totals, updating the value of best to the larger of the two
+    for (int s = 1; s < SECTIONS; s++)
+    {
+        if (totals[s] > totals[best])
+            best = s;
+    }
+
+    return best;
+}
+
 void setup()
 {
     Serial.begin(115200);
@@ -97,10 +162,9 @@ void loop()
     if (!readCamera())
         return;
 
-    // Print the box detections
-    Serial.printf("boxes: %d, model: %lu ms\n", boxCount, modelMS);
-    for (int i = 0; i < boxCount; i++)
-    {
-        Serial.printf(" [%d, %d, %d, %d, %.3f]\n", boxes[i].x, boxes[i].y, boxes[i].w, boxes[i].h, boxes[i].score);
-    }
+    // Run tracking logic
+    int seen = bestSection();
+
+    // Print section values to the Serial console
+    Serial.printf("seen: %s, kept %d of %d\n", seen >= 0 ? SECTION_NAMES[seen] : "nobody", keptCount(), boxCount);
 }
